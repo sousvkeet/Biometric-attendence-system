@@ -26,6 +26,31 @@ class HolidayForm(BootstrapMixin, forms.ModelForm):
         widgets = {"date": forms.DateInput(attrs={"type": "date"})}
 
 
+class HolidayRangeForm(BootstrapMixin, forms.Form):
+    start_date = forms.DateField(label="Start date", widget=forms.DateInput(attrs={"type": "date"}))
+    end_date = forms.DateField(label="End date", widget=forms.DateInput(attrs={"type": "date"}))
+    name = forms.CharField(label="Holiday name", max_length=100)
+
+    def clean(self):
+        data = super().clean()
+        start, end = data.get("start_date"), data.get("end_date")
+        if start and end and end < start:
+            self.add_error("end_date", "End date must be on or after the start date.")
+        return data
+
+
+class HolidayCSVImportForm(BootstrapMixin, forms.Form):
+    csv_file = forms.FileField(label="CSV file")
+
+    def clean_csv_file(self):
+        upload = self.cleaned_data["csv_file"]
+        if not upload.name.lower().endswith(".csv"):
+            raise forms.ValidationError("Choose a .csv file.")
+        if upload.size > 2 * 1024 * 1024:
+            raise forms.ValidationError("CSV files must be 2 MB or smaller.")
+        return upload
+
+
 class LeaveTypeForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = LeaveType

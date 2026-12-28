@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Import holidays from CSV{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1 class="page-title">Import holidays from CSV</h1>
+  <div class="text-secondary">Upload a UTF-8 CSV with a holiday date column and a holiday name column.</div></div>
+  <div class="actions"><a class="btn btn-light" href="{% url 'holiday_list' %}"><i class="bi bi-arrow-left me-1"></i>Back to holidays</a></div></div>
+<div class="card" style="max-width:760px"><div class="card-body">
+  <p class="small text-secondary">Example: <code>Date,Name</code> followed by <code>2026-12-25,Christmas</code>.<br>
+    Dates may use YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, or DD.MM.YYYY. Existing holiday dates are skipped and keep their current names.</p>
+  <p><a class="btn btn-outline-secondary btn-sm" href="{% url 'holiday_csv_template' %}"><i class="bi bi-download me-1"></i>Download CSV template</a></p>
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}{% include "partials/form_fields.html" %}
+    <div class="mt-4"><button class="btn btn-primary"><i class="bi bi-upload me-1"></i>Import holidays</button></div>
+  </form>
+</div></div>
+{% endblock %}

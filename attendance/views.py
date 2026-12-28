@@ -1,8 +1,12 @@
 import calendar
+import csv
 import datetime as dt
+import io
+import re
 
 from django.contrib import messages
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -19,7 +23,8 @@ from employees.models import Department, Designation, Employee
 from employees.services import removed_names
 
 from .engine import STATUS_LABELS, compute_attendance, daterange, fmt_minutes, summarize
-from .forms import (HolidayForm, LeaveRequestForm, LeaveTypeForm, ManualPunchForm, ReviewForm, ShiftForm)
+from .forms import (HolidayCSVImportForm, HolidayForm, HolidayRangeForm, LeaveRequestForm, LeaveTypeForm,
+                    ManualPunchForm, ReviewForm, ShiftForm)
 from .models import AttendanceLog, Holiday, LeaveRequest, LeaveType, RegularizationRequest, Shift
 
 
@@ -509,16 +514,129 @@ holiday_crud = SimpleCrud(Holiday, HolidayForm, "holiday", "Holidays",
 
 def holiday_list_view(request):
     obj = SystemSetting.get()
-    qs = Holiday.objects.order_by("-date")
+    current_year = timezone.localdate().year
+    years = sorted(set(Holiday.objects.order_by().values_list("date__year", flat=True).distinct()) | {current_year},
+                    reverse=True)
+    year_filter = request.GET.get("year", str(current_year))
+    qs = Holiday.objects.all()
+    if year_filter != "all":
+        if not year_filter.isdigit() or not 1900 <= int(year_filter) <= 9999:
+            year_filter = str(current_year)
+        qs = qs.filter(date__year=int(year_filter))
+    qs = qs.order_by("-date")
     return render(request, "attendance/holiday_list.html", {
         "crud": holiday_crud,
         "rows": holiday_crud._rows(qs),
         "headers": [column[0] for column in holiday_crud.columns],
         "second_saturday_holiday": obj.second_saturday_holiday,
+        "holiday_years": years,
+        "year_filter": year_filter,
     })
 
 
 holiday_crud.list_view = holiday_list_view
+
+
+@staff_required
+def holiday_range_create(request):
+    form = HolidayRangeForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        start = form.cleaned_data["start_date"]
+        end = form.cleaned_data["end_date"]
+        name = form.cleaned_data["name"].strip()
+        dates = list(daterange(start, end))
+        existing_dates = set(Holiday.objects.filter(date__range=(start, end)).values_list("date", flat=True))
+        new_holidays = [Holiday(date=day, name=name) for day in dates if day not in existing_dates]
+        Holiday.objects.bulk_create(new_holidays, ignore_conflicts=True)
+        created = len(new_holidays)
+        skipped = len(dates) - created
+        ActivityLog.log(request, "Holiday range added", name,
+                        f"{start} through {end}; added {created}; existing dates skipped {skipped}.")
+        if created:
+            message = f"Added {created} holiday day{'s' if created != 1 else ''}."
+        else:
+            message = "No holidays added; all dates in that range already exist."
+        if skipped:
+            message += f" Kept {skipped} existing holiday date{'s' if skipped != 1 else ''}."
+        messages.success(request, message)
+        return redirect("holiday_list")
+    return render(request, "attendance/holiday_range_form.html", {"form": form})
+
+
+@staff_required
+def holiday_import_csv(request):
+    form = HolidayCSVImportForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        upload = form.cleaned_data["csv_file"]
+        try:
+            text = upload.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            form.add_error("csv_file", "Save the CSV as UTF-8 and try again.")
+        else:
+            reader = csv.DictReader(io.StringIO(text))
+            headers = reader.fieldnames or []
+            normalized = {re.sub(r"[^a-z0-9]", "", header.lower()): header for header in headers if header}
+            date_header = next((header for key, header in normalized.items()
+                                if key in {"date", "holidaydate", "dateofholiday"} or re.match(r"^20\d{2}", key)), None)
+            name_header = next((header for key, header in normalized.items()
+                                if key in {"name", "holiday", "holidayname", "occasion", "nameofholidays"}), None)
+            if not date_header or not name_header:
+                form.add_error("csv_file", "CSV needs a date column and a holiday name column. For example: Date,Name.")
+            else:
+                imported = {}
+                errors = []
+                date_formats = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y")
+                for row in reader:
+                    line = reader.line_num
+                    date_text = (row.get(date_header) or "").strip()
+                    name = (row.get(name_header) or "").strip()
+                    if not date_text and not name:
+                        continue
+                    parsed = None
+                    for date_format in date_formats:
+                        try:
+                            parsed = dt.datetime.strptime(date_text, date_format).date()
+                            break
+                        except ValueError:
+                            pass
+                    if parsed is None:
+                        errors.append(f"Line {line}: invalid date '{date_text}'.")
+                    elif not name:
+                        errors.append(f"Line {line}: holiday name is empty.")
+                    elif len(name) > 100:
+                        errors.append(f"Line {line}: holiday name is longer than 100 characters.")
+                    elif parsed in imported:
+                        errors.append(f"Line {line}: {parsed} appears more than once in the CSV.")
+                    else:
+                        imported[parsed] = name
+
+                if not imported and not errors:
+                    errors.append("The CSV contains no holiday rows.")
+                if errors:
+                    form.add_error("csv_file", " ".join(errors[:20]))
+                else:
+                    existing_dates = set(Holiday.objects.filter(date__in=imported).values_list("date", flat=True))
+                    new_holidays = [Holiday(date=day, name=name) for day, name in imported.items()
+                                    if day not in existing_dates]
+                    Holiday.objects.bulk_create(new_holidays, ignore_conflicts=True)
+                    created = len(new_holidays)
+                    skipped = len(imported) - created
+                    ActivityLog.log(request, "Holidays imported from CSV", upload.name,
+                                    f"Added {created}; existing dates skipped {skipped}.")
+                    messages.success(request,
+                                     f"Imported {created} holiday day{'s' if created != 1 else ''}; "
+                                     f"kept {skipped} existing date{'s' if skipped != 1 else ''}.")
+                    return redirect("holiday_list")
+    return render(request, "attendance/holiday_import_csv.html", {"form": form})
+
+
+@staff_required
+def holiday_csv_template(request):
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="holiday-import-template.csv"'
+    writer = csv.writer(response)
+    writer.writerow(["Date", "Name"])
+    return response
 
 
 @staff_required
