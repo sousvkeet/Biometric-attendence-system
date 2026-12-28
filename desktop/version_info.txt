@@ -5,9 +5,9 @@ VSVersionInfo(
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'BioAttend'),
       StringStruct('FileDescription', 'BioAttend – Biometric Attendance'),
-      StringStruct('FileVersion', '1.0.9'),
+      StringStruct('FileVersion', '1.0.10'),
       StringStruct('ProductName', 'BioAttend'),
-      StringStruct('ProductVersion', '1.0.9'),
+      StringStruct('ProductVersion', '1.0.10'),
       StringStruct('LegalCopyright', ''),
     ])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
