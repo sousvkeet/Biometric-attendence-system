@@ -67,7 +67,7 @@ was blocked because it contains a file type that is not permitted"* is not a vir
 blocks every installer this way, whatever is inside, and no change to the file can get past that rule.
 
 - **Send the link instead of the file:**
-  `https://github.com/sousvkeet/Biometric-attendence-system/releases/latest`
+  `https://github.com/SarathKpt/Biometric-attendence-system/releases/latest`
   (or the website `https://sousvkeet.github.io/Biometric-attendence-system/`).
 - Inside the company, put the installer on SharePoint, OneDrive or a network share and send that link.
 - Your Microsoft 365 administrator can allow `.msi` files for chosen people in the anti-malware policy

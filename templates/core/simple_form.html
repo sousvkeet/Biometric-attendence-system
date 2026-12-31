@@ -11,3 +11,22 @@
   <div class="mt-4"><button class="btn btn-primary" type="submit"><i class="bi bi-check-lg me-1"></i>Save</button></div>
 </form></div></div>
 {% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var paid = document.getElementById("id_is_paid");
+  var pct = document.getElementById("id_paid_percentage");
+  if (!paid || !pct) return;
+  var wrap = pct.closest("[class*='col-']");
+  function sync() {
+    if (wrap) wrap.classList.toggle("d-none", !paid.checked);
+    pct.disabled = !paid.checked;
+    if (paid.checked && (!pct.value || Number(pct.value) === 0)) {
+      pct.value = "100";
+    }
+  }
+  paid.addEventListener("change", sync);
+  sync();
+})();
+</script>
+{% endblock %}

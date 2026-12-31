@@ -33,6 +33,10 @@ class SystemSetting(models.Model):
         help_text="Employees without a fixed shift: each day's shift is chosen from their first punch "
                   "(among shifts marked 'use for auto-detection'). Off = they use the default shift.",
     )
+    second_saturday_holiday = models.BooleanField(
+        "Make all second Saturdays holidays", default=False,
+        help_text="Treat the second Saturday of every month as a holiday in attendance reports.",
+    )
     default_shift = models.ForeignKey(
         "attendance.Shift", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
         help_text="Used for employees without a shift.",

@@ -1,0 +1,31 @@
+{% extends "core/simple_list.html" %}
+{% block list_extra %}
+<form method="get" class="card mb-3"><div class="card-body d-flex flex-wrap align-items-end gap-3">
+  <div><label class="form-label mb-1" for="holidayYear">Show holidays</label>
+    <select class="form-select" id="holidayYear" name="year">
+      {% for year in holiday_years %}<option value="{{ year }}" {% if year_filter == year|stringformat:"s" %}selected{% endif %}>{{ year }}</option>{% endfor %}
+      <option value="all" {% if year_filter == "all" %}selected{% endif %}>All years</option>
+    </select>
+  </div>
+  <button class="btn btn-outline-secondary">Apply</button>
+</div></form>
+<div class="mb-3 d-flex gap-2 flex-wrap">
+  <a class="btn btn-outline-primary" href="{% url 'holiday_range_create' %}"><i class="bi bi-calendar-range me-1"></i>Add holiday date range</a>
+  <a class="btn btn-outline-primary" href="{% url 'holiday_import_csv' %}"><i class="bi bi-file-earmark-arrow-up me-1"></i>Import holidays from CSV</a>
+</div>
+<div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center gap-3">
+  <div class="flex-grow-1">
+    <div class="fw-semibold">Second Saturday rule</div>
+    <div class="small text-secondary">Automatically mark the second Saturday of every month as a holiday in attendance reports.</div>
+  </div>
+  <form method="post" action="{% url 'holiday_second_saturday' %}" class="d-flex align-items-center gap-3">
+    {% csrf_token %}
+    <input type="hidden" name="enabled" value="0">
+    <div class="form-check form-switch mb-0">
+      <input class="form-check-input" type="checkbox" role="switch" id="secondSaturdayHoliday" name="enabled" value="1" {% if second_saturday_holiday %}checked{% endif %}>
+      <label class="form-check-label" for="secondSaturdayHoliday">{% if second_saturday_holiday %}Enabled{% else %}Disabled{% endif %}</label>
+    </div>
+    <button class="btn btn-sm btn-outline-primary">Save</button>
+  </form>
+</div></div>
+{% endblock %}

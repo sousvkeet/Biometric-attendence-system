@@ -1,0 +1,99 @@
+name: Desktop release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build Windows installers
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          powershell -ExecutionPolicy Bypass -File desktop\build_windows.ps1 -Python (Get-Command python).Source -Version $version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/BioAttend-*.msi
+            dist/BioAttend-Setup-*.exe
+            dist/BioAttend-portable-*.zip
+            dist/BioAttend-CodeSigning.cer
+            dist/Trust-BioAttend-Certificate.ps1
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build Linux packages
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          desktop/build_linux.sh "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/linux/*
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build macOS disk image and archive
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          PYTHON="$(which python)" desktop/build_macos.sh "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ runner.arch }}
+          path: |
+            dist/macos/*.dmg
+            dist/macos/*.zip
+            dist/macos/SHA256SUMS-*.txt
+
+  publish:
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sha256sum release-assets/* > release-assets/SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/* \
+              --verify-tag \
+              --title "BioAttend $version" \
+              --generate-notes
+          fi

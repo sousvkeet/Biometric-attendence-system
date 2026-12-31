@@ -1,0 +1,22 @@
+<ul class="department-tree-list">
+{% for node in nodes %}
+  {% with d=node.department %}
+  <li>
+    <details class="department-folder">
+      <summary>
+        <span class="department-folder-name"><i class="bi bi-folder2 me-2 text-secondary"></i>{{ d.name }}</span>
+        {% if d.code %}<span class="badge bg-light text-secondary border">{{ d.code }}</span>{% endif %}
+        <span class="department-employee-count">{{ d.employee_count }} employee{{ d.employee_count|pluralize }}</span>
+        <span class="department-actions">
+          <a class="btn btn-sm btn-outline-secondary" href="{% url crud.edit_name d.pk %}" onclick="event.stopPropagation()" aria-label="Edit {{ d.name }}"><i class="bi bi-pencil"></i></a>
+          <form method="post" action="{% url crud.delete_name d.pk %}" class="d-inline" data-confirm="Delete '{{ d }}'?" data-confirm-title="Delete department" data-confirm-ok="Delete" data-confirm-variant="danger" onclick="event.stopPropagation()">{% csrf_token %}
+            <button class="btn btn-sm btn-outline-danger" data-no-spin aria-label="Delete {{ d.name }}"><i class="bi bi-trash"></i></button>
+          </form>
+        </span>
+      </summary>
+      {% if node.children %}{% include "employees/_department_tree.html" with nodes=node.children %}{% endif %}
+    </details>
+  </li>
+  {% endwith %}
+{% endfor %}
+</ul>

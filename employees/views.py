@@ -1,7 +1,14 @@
+import csv
+import datetime as dt
+import io
+
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+from django.db import transaction
 from django.db.models import Count, Max, Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -16,7 +23,7 @@ from core.models import ActivityLog, SystemSetting
 from devices.jobs import enqueue
 from devices.models import Device, DeviceJob, DeviceUserLink
 
-from .forms import DepartmentForm, DesignationForm, EmployeeForm, EnrollForm, LoginAccountForm
+from .forms import DepartmentForm, DesignationForm, EmployeeCSVImportForm, EmployeeForm, EnrollForm, LoginAccountForm
 from .models import Department, Designation, Employee, FingerprintTemplate, RemovedDeviceUser
 from .services import DeleteBlocked, delete_employees, forget_removed, restore_employee
 
@@ -62,6 +69,129 @@ def employee_list(request):
         "active_devices": Device.objects.filter(is_active=True).count(),
         "removed_count": RemovedDeviceUser.objects.count(),
     })
+
+
+@staff_required
+def employee_import_csv(request):
+    form = EmployeeCSVImportForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        upload = form.cleaned_data["csv_file"]
+        try:
+            text = upload.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            form.add_error("csv_file", "Save the CSV as UTF-8 and try again.")
+        else:
+            reader = csv.DictReader(io.StringIO(text))
+            headers = reader.fieldnames or []
+            normalized = {"".join(c for c in h.lower() if c.isalnum()): h for h in headers if h}
+            required = {key: normalized.get(key) for key in ("employeeid", "name")}
+            if not all(required.values()):
+                form.add_error("csv_file", "CSV needs Employee ID and Name columns. Download the template for the supported columns.")
+            else:
+                entries, errors, seen = [], [], set()
+                for row in reader:
+                    line = reader.line_num
+                    uid = (row.get(required["employeeid"]) or "").strip()
+                    name = " ".join((row.get(required["name"]) or "").split())
+                    if not uid and not name:
+                        continue
+                    if not uid or len(uid) > 24 or not uid.isascii() or not uid.isalnum():
+                        errors.append(f"Line {line}: Employee ID is required and must use up to 24 letters or digits.")
+                        continue
+                    if uid.lower() in seen:
+                        errors.append(f"Line {line}: Employee ID '{uid}' appears more than once in the CSV.")
+                        continue
+                    seen.add(uid.lower())
+                    if not name or len(name) > 120:
+                        errors.append(f"Line {line}: Name is required and must be 120 characters or fewer.")
+                        continue
+                    def cell(key):
+                        header = normalized.get(key)
+                        return (row.get(header) or "").strip() if header else ""
+                    email, phone = cell("email"), cell("phone")
+                    if len(phone) > 30 or len(cell("department")) > 100 or len(cell("designation")) > 100:
+                        errors.append(f"Line {line}: Department and designation must be 100 characters or fewer; phone must be 30 or fewer.")
+                        continue
+                    try:
+                        if email:
+                            validate_email(email)
+                    except ValidationError:
+                        errors.append(f"Line {line}: Email address is invalid.")
+                        continue
+                    join_date = None
+                    if cell("joindate"):
+                        date_text = cell("joindate")
+                        for date_format in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y"):
+                            try:
+                                join_date = dt.datetime.strptime(date_text, date_format).date()
+                                break
+                            except ValueError:
+                                pass
+                        if join_date is None:
+                            errors.append(f"Line {line}: Join date must use YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, or DD.MM.YYYY.")
+                            continue
+                    status = (cell("status") or "active").lower()
+                    if status not in (Employee.STATUS_ACTIVE, Employee.STATUS_INACTIVE):
+                        errors.append(f"Line {line}: Status must be active or inactive.")
+                        continue
+                    entries.append({"device_user_id": uid, "name": name, "department_name": cell("department"),
+                                    "designation_name": cell("designation"), "email": email, "phone": phone,
+                                    "join_date": join_date, "status": status})
+                if not entries and not errors:
+                    errors.append("The CSV contains no employee rows.")
+                if errors:
+                    form.add_error("csv_file", " ".join(errors[:20]))
+                else:
+                    with transaction.atomic():
+                        departments = {d.name: d for d in Department.objects.filter(
+                            name__in={row["department_name"] for row in entries if row["department_name"]})}
+                        designations = {d.name: d for d in Designation.objects.filter(
+                            name__in={row["designation_name"] for row in entries if row["designation_name"]})}
+                        for name in {row["department_name"] for row in entries if row["department_name"]} - departments.keys():
+                            departments[name] = Department.objects.create(name=name)
+                        for name in {row["designation_name"] for row in entries if row["designation_name"]} - designations.keys():
+                            designations[name] = Designation.objects.create(name=name)
+                        employees = []
+                        created = updated = 0
+                        for row in entries:
+                            employee = Employee.objects.filter(device_user_id__iexact=row["device_user_id"]).first()
+                            if employee:
+                                employee.name = row["name"]
+                                employee.department = departments.get(row["department_name"])
+                                employee.designation = designations.get(row["designation_name"])
+                                employee.email = row["email"]
+                                employee.phone = row["phone"]
+                                employee.join_date = row["join_date"]
+                                employee.status = row["status"]
+                                employee.save(update_fields=["name", "department", "designation", "email", "phone",
+                                                             "join_date", "status", "updated_at"])
+                                updated += 1
+                            else:
+                                employee = Employee.objects.create(
+                                    device_user_id=row["device_user_id"], name=row["name"],
+                                    department=departments.get(row["department_name"]),
+                                    designation=designations.get(row["designation_name"]), email=row["email"],
+                                    phone=row["phone"], join_date=row["join_date"], status=row["status"])
+                                forget_removed(employee.device_user_id)
+                                created += 1
+                            employees.append(employee)
+                        ActivityLog.log(request, "Employees imported from CSV", upload.name,
+                                        f"Created {created}; updated {updated} employees.")
+                    for employee in employees:
+                        _queue_push(request, employee)
+                    messages.success(request, f"Imported {created} new employee(s) and updated {updated} existing employee(s).")
+                    return redirect("employees:list")
+    return render(request, "employees/import_csv.html", {"form": form})
+
+
+@staff_required
+def employee_csv_template(request):
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="employee-import-template.csv"'
+    writer = csv.writer(response)
+    writer.writerow(["Employee ID", "Name", "Department", "Designation", "Email", "Phone", "Join date", "Status"])
+    writer.writerow(["1001", "Alex Morgan", "Operations", "Coordinator", "alex@example.com", "555-0100", "2026-01-15", "active"])
+    return response
 
 
 def _queue_push(request, employee):
@@ -325,9 +455,30 @@ def deactivate_stale(request):
     return redirect("employees:list")
 
 
-department_crud = SimpleCrud(
+class DepartmentCrud(SimpleCrud):
+    def list_view(self, request):
+        departments = list(Department.objects.annotate(
+            employee_count=Count("employees", filter=Q(employees__status=Employee.STATUS_ACTIVE))
+        ).order_by("name"))
+        nodes = {department.pk: {"department": department, "children": []} for department in departments}
+        roots = []
+        for department in departments:
+            node = nodes[department.pk]
+            if department.parent_id:
+                nodes[department.parent_id]["children"].append(node)
+            else:
+                roots.append(node)
+        def sort_nodes(items):
+            items.sort(key=lambda item: item["department"].name.casefold())
+            for item in items:
+                sort_nodes(item["children"])
+        sort_nodes(roots)
+        return render(request, "employees/department_list.html", {"crud": self, "department_tree": roots})
+
+
+department_crud = DepartmentCrud(
     Department, DepartmentForm, "department", "Departments",
-    [("Name", "name"), ("Code", "code"), ("Employees", lambda o: o.employees.filter(status="active").count())],
+    [("Department", "name"), ("Parent department", "parent"), ("Code", "code"), ("Employees", "employee_count")],
 )
 designation_crud = SimpleCrud(
     Designation, DesignationForm, "designation", "Designations",

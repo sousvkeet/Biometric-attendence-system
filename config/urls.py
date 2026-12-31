@@ -5,7 +5,8 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from attendance import selfservice
-from attendance.views import holiday_crud, leavetype_crud, shift_crud
+from attendance.views import (holiday_crud, holiday_csv_template, holiday_import_csv, holiday_range_create, holiday_second_saturday,
+                              leavetype_crud, shift_crud)
 from core import views as core_views
 from core.login import ProtectedLoginView
 from employees.views import department_crud, designation_crud
@@ -35,4 +36,8 @@ urlpatterns += department_crud.urls("setup/departments")
 urlpatterns += designation_crud.urls("setup/designations")
 urlpatterns += shift_crud.urls("setup/shifts")
 urlpatterns += holiday_crud.urls("setup/holidays")
+urlpatterns += [path("setup/holidays/range/", holiday_range_create, name="holiday_range_create")]
+urlpatterns += [path("setup/holidays/import-csv/", holiday_import_csv, name="holiday_import_csv")]
+urlpatterns += [path("setup/holidays/import-csv/template/", holiday_csv_template, name="holiday_csv_template")]
+urlpatterns += [path("setup/holidays/second-saturdays/", holiday_second_saturday, name="holiday_second_saturday")]
 urlpatterns += leavetype_crud.urls("setup/leave-types")

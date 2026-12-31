@@ -6,6 +6,7 @@
   <div class="actions"><a class="btn btn-primary" href="{% url crud.create_name %}"><i class="bi bi-plus-lg me-1"></i>Add</a></div>
 </div>
 {% if crud.help_text %}<p class="text-secondary">{{ crud.help_text }}</p>{% endif %}
+{% block list_extra %}{% endblock %}
 <div class="card"><div class="table-responsive">
 <table class="table table-hover align-middle mb-0">
   <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}<th class="text-end">Actions</th></tr></thead>

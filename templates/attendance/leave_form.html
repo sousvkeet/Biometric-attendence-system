@@ -6,3 +6,112 @@
 <div class="card" style="max-width:760px"><div class="card-body"><form method="post">{% csrf_token %}{% include "partials/form_fields.html" %}
   <div class="mt-4"><button class="btn btn-primary">Save leave</button></div></form></div></div>
 {% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var select = document.getElementById("id_employee");
+  if (!select) return;
+
+  var form = select.closest("form");
+  var wrapper = document.createElement("div");
+  wrapper.className = "position-relative";
+  select.parentNode.insertBefore(wrapper, select);
+  wrapper.appendChild(select);
+
+  var search = document.createElement("input");
+  search.type = "search";
+  search.className = select.className;
+  search.placeholder = "Search by employee name or ID";
+  search.autocomplete = "off";
+  search.setAttribute("aria-label", "Search employees by name or ID");
+  search.setAttribute("aria-controls", "employee-search-results");
+  search.setAttribute("aria-expanded", "false");
+  search.required = select.required;
+  search.value = select.selectedIndex > 0 ? select.options[select.selectedIndex].text : "";
+  select.required = false;
+  select.classList.add("d-none");
+  wrapper.insertBefore(search, select);
+
+  var results = document.createElement("div");
+  results.id = "employee-search-results";
+  results.className = "list-group position-absolute top-100 start-0 w-100 shadow-sm overflow-auto d-none";
+  results.style.maxHeight = "260px";
+  results.style.zIndex = "1050";
+  results.setAttribute("role", "listbox");
+  wrapper.appendChild(results);
+
+  var options = Array.from(select.options).filter(function (option) { return option.value; });
+  function closeResults() {
+    results.classList.add("d-none");
+    search.setAttribute("aria-expanded", "false");
+  }
+  function renderResults() {
+    var query = search.value.trim().toLocaleLowerCase();
+    results.replaceChildren();
+    var matches = options.filter(function (option) {
+      return option.text.toLocaleLowerCase().includes(query);
+    }).slice(0, 50);
+    if (!matches.length) {
+      var empty = document.createElement("div");
+      empty.className = "list-group-item small text-secondary";
+      empty.textContent = "No matching employees";
+      results.appendChild(empty);
+    } else {
+      matches.forEach(function (option) {
+        var item = document.createElement("button");
+        item.type = "button";
+        item.className = "list-group-item list-group-item-action py-2";
+        item.textContent = option.text;
+        item.setAttribute("role", "option");
+        item.addEventListener("click", function () {
+          select.value = option.value;
+          search.value = option.text;
+          search.setCustomValidity("");
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+          closeResults();
+        });
+        results.appendChild(item);
+      });
+    }
+    results.classList.remove("d-none");
+    search.setAttribute("aria-expanded", "true");
+  }
+
+  search.addEventListener("focus", renderResults);
+  search.addEventListener("input", function () {
+    select.value = "";
+    search.setCustomValidity("");
+    renderResults();
+  });
+  search.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") closeResults();
+    if (event.key === "ArrowDown") {
+      var first = results.querySelector("button");
+      if (first) { event.preventDefault(); first.focus(); }
+    }
+  });
+  results.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") { closeResults(); search.focus(); }
+    if (event.key === "ArrowDown" && event.target.nextElementSibling) {
+      event.preventDefault(); event.target.nextElementSibling.focus();
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (event.target.previousElementSibling && event.target.previousElementSibling.matches("button")) event.target.previousElementSibling.focus();
+      else search.focus();
+    }
+  });
+  document.addEventListener("click", function (event) {
+    if (!wrapper.contains(event.target)) closeResults();
+  });
+  form.addEventListener("submit", function (event) {
+    if (!select.value) {
+      event.preventDefault();
+      search.setCustomValidity("Choose an employee from the matching results.");
+      search.reportValidity();
+      search.focus();
+    }
+  });
+})();
+</script>
+{% endblock %}

@@ -2,6 +2,7 @@ import datetime as dt
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 WEEKDAY_CHOICES = [(0, "Mon"), (1, "Tue"), (2, "Wed"), (3, "Thu"), (4, "Fri"), (5, "Sat"), (6, "Sun")]
@@ -12,6 +13,10 @@ PUNCH_STATES = {0: "Check-in", 1: "Check-out", 2: "Break-out", 3: "Break-in", 4:
 
 class Shift(models.Model):
     name = models.CharField(max_length=60, unique=True)
+    departments = models.ManyToManyField(
+        "employees.Department", blank=True, related_name="shifts",
+        help_text="Employees in these departments and all their subdepartments use this shift unless they have an individual shift.",
+    )
     start_time = models.TimeField(default=dt.time(9, 0))
     end_time = models.TimeField(default=dt.time(18, 0), help_text="May be earlier than start for night shifts.")
     grace_in_minutes = models.PositiveIntegerField("Late grace (min)", default=15)
@@ -104,6 +109,11 @@ class Shift(models.Model):
 class Holiday(models.Model):
     date = models.DateField(unique=True)
     name = models.CharField(max_length=100)
+    company_wide = models.BooleanField(default=True)
+    departments = models.ManyToManyField(
+        "employees.Department", blank=True, related_name="holidays",
+        help_text="Leave empty for a company-wide holiday. Selected departments include all subdepartments.",
+    )
 
     class Meta:
         ordering = ["date"]
@@ -165,12 +175,30 @@ class LeaveType(models.Model):
     code = models.CharField(max_length=10, unique=True)
     annual_quota = models.PositiveIntegerField(default=0, help_text="Days per year (0 = unlimited).")
     is_paid = models.BooleanField(default=True)
+    paid_percentage = models.PositiveSmallIntegerField(
+        "Paid percentage (%)",
+        default=100,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Percentage of salary paid when this leave is taken (e.g. 100 for full pay, 50 for half pay).",
+    )
 
     class Meta:
         ordering = ["name"]
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        if not self.is_paid:
+            self.paid_percentage = 0
+        elif self.paid_percentage is None or self.paid_percentage < 1:
+            raise ValidationError({"paid_percentage": "Enter a percentage between 1 and 100 for paid leave."})
+
+    @property
+    def paid_label(self):
+        if not self.is_paid:
+            return "No"
+        return f"Yes ({self.paid_percentage}%)"
 
 
 class ReviewMixin(models.Model):

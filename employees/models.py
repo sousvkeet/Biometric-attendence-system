@@ -28,6 +28,10 @@ def device_name_for(name):
 
 class Department(models.Model):
     name = models.CharField(max_length=100, unique=True)
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="children",
+        help_text="Optional parent department. Leave empty for a top-level department.",
+    )
     code = models.CharField(max_length=20, blank=True)
     description = models.TextField(blank=True)
 
@@ -35,7 +39,12 @@ class Department(models.Model):
         ordering = ["name"]
 
     def __str__(self):
-        return self.name
+        names = [self.name]
+        parent = self.parent
+        while parent:
+            names.append(parent.name)
+            parent = parent.parent
+        return " › ".join(reversed(names))
 
 
 class Designation(models.Model):
@@ -117,13 +126,37 @@ class Employee(models.Model):
     def get_shift(self):
         if self.shift_id:
             return self.shift
+        department_shift = self.get_department_shift()
+        if department_shift:
+            return department_shift
         from core.models import SystemSetting
         return SystemSetting.get().default_shift
+
+    def get_department_shift(self):
+        department = self.department
+        ancestors = []
+        while department:
+            ancestors.append(department.pk)
+            department = department.parent
+        if not ancestors:
+            return None
+        from attendance.models import Shift
+        candidates = Shift.objects.filter(departments__pk__in=ancestors).distinct().order_by("start_time", "name")
+        depth = {department_id: index for index, department_id in enumerate(ancestors)}
+        matches = []
+        for shift in candidates.prefetch_related("departments"):
+            nearest = min((depth[d.pk] for d in shift.departments.all() if d.pk in depth), default=None)
+            if nearest is not None:
+                matches.append((nearest, shift))
+        return min(matches, key=lambda item: item[0])[1] if matches else None
 
     @property
     def shift_label(self):
         if self.shift_id:
             return str(self.shift)
+        department_shift = self.get_department_shift()
+        if department_shift:
+            return str(department_shift)
         from core.models import SystemSetting
         settings_obj = SystemSetting.get()
         if settings_obj.auto_shift_detection:

@@ -5,7 +5,7 @@ and fingerprints in sync across all your devices, collects every punch (live), a
 attendance reports with Excel export. Run it as a desktop app on **Windows, Linux or Mac**, or on a server with Docker.
 
 **[Website](https://sousvkeet.github.io/Biometric-attendence-system/)** ·
-**[Download](https://github.com/sousvkeet/Biometric-attendence-system/releases/latest)** ·
+**[Download](https://github.com/SarathKpt/Biometric-attendence-system/releases/latest)** ·
 [Windows](docs/WINDOWS_APP.md) · [Linux](docs/LINUX_APP.md) · [Mac](docs/MAC_APP.md) · [Server](docs/DEPLOYMENT.md)
 
 ![BioAttend dashboard: attendance summary, 7-day chart, device status and live punches](docs/assets/screenshots/dashboard.png)
@@ -16,7 +16,7 @@ Works with ZKTeco standalone terminals that use the ZKTeco TCP/IP protocol (port
 ## Download
 
 Desktop apps for Windows, Linux and Mac (complete system, no server needed):
-**[Releases](https://github.com/sousvkeet/Biometric-attendence-system/releases/latest)**
+**[Releases](https://github.com/SarathKpt/Biometric-attendence-system/releases/latest)**
 
 | File | For |
 |---|---|
@@ -30,6 +30,9 @@ Desktop apps for Windows, Linux and Mac (complete system, no server needed):
 | `BioAttend-<version>-linux-x86_64.tar.gz` | Linux: any distribution, no installation |
 | `BioAttend-<version>-macos-arm64.dmg` | Mac with Apple Silicon (M1–M4) |
 | `BioAttend-<version>-macos-x86_64.dmg` | Mac with an Intel processor |
+
+To publish installers from this fork, commit the version you want to release, then push a version tag such as
+`v1.0.18`. GitHub Actions builds the Windows, Linux and macOS packages and attaches them to the fork's Releases page.
 
 ## Installation
 
@@ -69,11 +72,22 @@ The top bar shows "Sync worker online/offline"; `GET /healthz` reports it for mo
 | Devices | Add/edit devices (IP, port, comm key, area), connection test, live device info (model, serial, firmware, FP version, users/fingerprints/records vs. capacity, clock drift), enroll vs. normal machine, write protection |
 | Sync | Download users + fingerprints, upload employees + fingerprints, **sync all devices** (every employee and fingerprint on every device), download attendance (incremental, de-duplicated), sync device clocks, **preview upload (dry run)**, remote fingerprint enrollment (beta) |
 | Automation | Attendance downloaded every 5 min and users synced every 30 min (configurable in Settings); new or edited employees are sent to the devices immediately |
-| Employees | Register/edit, departments, designations, shifts, card number, device password, device privilege, device restriction, fingerprint status per device, self-service login, Excel export, cleanup of former staff |
-| Attendance | Punch log (filters, CSV/Excel), manual punches (audited), daily report, monthly register (P/A/HD/MP/L/H/WO), late/early/missed/absent/overtime report, per-employee attendance card, night shifts |
+| Employees | Register/edit, import and update employees from CSV (template included), hierarchical departments, designations, shifts, card number, device password, device privilege, device restriction, fingerprint status per device, self-service login, Excel export, cleanup of former staff |
+| Attendance | Punch log (filters, CSV/Excel), manual punches (audited), daily report, monthly register (P/A/HD/MP/L/H/WO), late/early/missed/absent/overtime report, per-employee attendance card, night shifts, shifts assigned to departments and their subdepartments |
 | Leave | Leave types with yearly quota, requests and approvals, balances |
 | Self-service | Employees see their own attendance, apply for leave, report missed punches |
 | Audit | Activity log of admin actions, job log of every device conversation |
+
+## Version 1.0.18
+
+- Import employees from CSV using the downloadable template. Existing employee IDs are updated; new IDs create employees.
+- Organize departments with parent and child relationships. Department paths appear in employee and attendance selectors.
+- Accept common date formats in employee CSV imports, including `DD-MM-YYYY`.
+- Assign shifts to multiple departments; subdepartments inherit the selected department's shift.
+- Apply holidays company-wide by default or target selected departments and their subdepartments.
+- Choose departments for shifts and holidays from a collapsible folder hierarchy.
+- Use cascading, indeterminate folder checkboxes for department selections; company-wide holidays are selected at the root by default.
+- Fix the holiday department picker so the company folder does not remove its own department tree.
 
 ## Screenshots
 

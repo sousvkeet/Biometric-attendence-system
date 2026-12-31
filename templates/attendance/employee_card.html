@@ -1,7 +1,96 @@
 {% extends "base.html" %}
 {% load app_tags %}
 {% block title %}{{ employee.name }} – {{ first|date:"M Y" }}{% endblock %}
+{% block head %}
+<style>
+  .employee-card-print .print-matrix { display: none; }
+  @page { size: landscape; margin: 7mm; }
+  @media print {
+    .employee-card-print, .employee-card-print * {
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    html, body { width: 100%; height: auto; }
+    .employee-card-print { width: 100%; }
+    .employee-card-print .page-head { margin-bottom: 2mm; gap: 1mm; }
+    .employee-card-print .page-title { font-size: 13pt; }
+    .employee-card-print .page-head .text-secondary { font-size: 8pt; }
+    .employee-card-print .row.g-2 { --bs-gutter-x: 2mm; --bs-gutter-y: 2mm; margin-bottom: 2mm !important; }
+    .employee-card-print .row.g-2 > * { flex: 0 0 16.6667%; width: 16.6667%; }
+    .employee-card-print .stat-card { min-height: 0; padding: 1.5mm 2mm !important; justify-content: center; }
+    .employee-card-print .stat-card .value { font-size: 13pt; }
+    .employee-card-print .stat-card .label { font-size: 7pt; }
+    .employee-card-print .card { border-radius: 0; box-shadow: none; }
+    .employee-card-print .table-responsive { display: none !important; }
+    .employee-card-print .print-matrix { display: table !important; width: 100%; height: 80mm; table-layout: fixed; font-size: 7pt; line-height: 1.1; }
+    .employee-card-print .print-matrix th,
+    .employee-card-print .print-matrix td { padding: 1.5mm .45mm !important; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
+    .employee-card-print .print-matrix th { padding: 1mm .4mm !important; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
+    .employee-card-print .print-matrix tbody td { padding-top: 1mm !important; padding-bottom: 1mm !important; }
+    .employee-card-print .print-matrix thead th {
+      font-size: 7pt;
+      color: #fff !important;
+      background: #3b7a1e !important;
+      border-color: #3b7a1e !important;
+    }
+    .employee-card-print .print-matrix th:first-child,
+    .employee-card-print .print-matrix td:first-child {
+      width: 17mm;
+      text-align: left;
+      font-weight: 600;
+      color: #315a22;
+      background: #eef6e8 !important;
+    }
+    .employee-card-print .print-matrix thead th:first-child {
+      color: #315a22 !important;
+      background: #eef6e8 !important;
+      border-color: #d8e7ce !important;
+    }
+    .employee-card-print .print-matrix td:first-child { white-space: nowrap; }
+    .employee-card-print .print-matrix tbody tr:nth-child(even) td:not(:first-child) { background: #f7faf4 !important; }
+    .employee-card-print .print-matrix tbody td.print-day-off {
+      --bs-table-bg: #fff0ef !important;
+      --bs-table-bg-type: #fff0ef !important;
+      --bs-table-bg-state: #fff0ef !important;
+      --bs-table-accent-bg: #fff0ef !important;
+      background: #fff0ef !important;
+      box-shadow: inset 0 0 0 9999px #fff0ef !important;
+    }
+    .employee-card-print .print-matrix .st { white-space: nowrap; }
+    .employee-card-print .print-matrix .date-head { white-space: nowrap; }
+    .employee-card-print .print-matrix .punches { font-family: ui-monospace, monospace; font-size: 6pt; }
+    .employee-card-print .print-matrix .merged-day-cell { vertical-align: middle; text-align: center; }
+    .employee-card-print .print-matrix .merged-day-content {
+      min-height: 45mm;
+      display: flex;
+      flex-direction: column-reverse;
+      align-items: center;
+      justify-content: center;
+      gap: 2mm;
+    }
+    .employee-card-print .print-matrix .merged-day-detail {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    .employee-card-print .print-matrix .merged-day-code-vertical {
+      min-width: 0;
+      min-height: 26px;
+      padding: 3px 2px;
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      transform: rotate(180deg);
+    }
+    .employee-card-print .print-matrix .merged-day-leave { background: #e3f1fb !important; box-shadow: inset 0 0 0 9999px #e3f1fb !important; }
+    .employee-card-print .print-matrix .merged-day-absence { background: #fde8e7 !important; box-shadow: inset 0 0 0 9999px #fde8e7 !important; }
+    .employee-card-print .print-matrix .merged-day-weekly-off { background: #eef0ec !important; box-shadow: inset 0 0 0 9999px #eef0ec !important; }
+    .employee-card-print tr { break-inside: avoid; page-break-inside: avoid; }
+  }
+</style>
+{% endblock %}
 {% block content %}
+<div class="employee-card-print">
 <div class="page-head"><div><h1 class="page-title">{{ employee.name }} <span class="text-secondary mono fs-6">#{{ employee.device_user_id }}</span></h1>
   <div class="text-secondary">Attendance card · {{ first|date:"F Y" }} · {{ employee.department|default:"" }} · Shift: {{ employee.shift_label }}</div></div>
   <div class="actions no-print">
@@ -10,4 +99,20 @@
     <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
     <a class="btn btn-outline-primary" href="{{ employee.get_absolute_url }}">Employee</a></div></div>
 {% include "attendance/_day_table.html" %}
+<table class="table table-sm table-bordered print-matrix" aria-label="Attendance by date">
+  <thead><tr><th>Details</th>{% for r in recs %}<th class="date-head">{{ r.date|date:"D" }}<br>{{ r.date|date:"d" }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    <tr><td>Shift</td>{% for r in recs %}{% if r.matrix_merged %}<td rowspan="10" class="merged-day-cell {% if r.status == 'H' or r.date|date:'w' == '0' %}print-day-off{% elif r.status == 'L' %}merged-day-leave{% elif r.status == 'WO' %}merged-day-weekly-off{% else %}merged-day-absence{% endif %}"><span class="merged-day-content"><span class="st st-{{ r.status }} merged-day-code-vertical">{{ r.code }}</span><span class="merged-day-detail">{% if r.status == 'H' %}Holiday{% if r.holiday_name %} — {{ r.holiday_name }}{% endif %}{% elif r.status == 'L' %}{{ r.leave_name|default:'Leave' }}{% elif r.status == 'WO' %}Weekly off{% else %}Absent{% endif %}</span></span></td>{% else %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{% if r.punches %}{{ r.shift_name }}{% if r.shift_auto %} (auto){% endif %}{% endif %}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>Shift hours</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{% if r.punches %}{{ r.shift_window }}{% endif %}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>Status</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}"><span class="st st-{{ r.status }} {% if r.is_late %}st-late{% endif %} {% if r.out_missing %}st-missing{% endif %}">{{ r.code|default:"–" }}</span>{% if r.status != "P" and r.status != "A" and r.status != "WO" %}<br>{{ r.label }}{% endif %}{% if r.holiday_name %}<br>{{ r.holiday_name }}{% endif %}{% if r.note %}<br>{{ r.note }}{% endif %}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>IN</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{{ r.first_in|hm }}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>OUT</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{% if r.last_out %}{{ r.last_out|hm }}{% elif r.out_missing %}Missing{% elif r.in_progress %}In office{% endif %}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>Worked</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{{ r.worked }}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>Late</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{% if r.is_late %}{{ r.late_minutes|minutes }}{% endif %}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>Early</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{% if r.is_early %}{{ r.early_minutes|minutes }}{% endif %}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>Overtime</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="{% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{{ r.overtime }}</td>{% endif %}{% endfor %}</tr>
+    <tr><td>All punches</td>{% for r in recs %}{% if not r.matrix_merged %}<td class="punches {% if r.date|date:'w' == '0' or r.holiday_name %}print-day-off{% endif %}">{% for p in r.punches %}{{ p|hm }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>{% endif %}{% endfor %}</tr>
+  </tbody>
+</table>
+</div>
 {% endblock %}

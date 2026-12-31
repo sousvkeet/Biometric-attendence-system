@@ -104,6 +104,49 @@ class EngineTests(TestCase):
         d = dt.date(2025, 12, 30)
         self.assertEqual(self.day(d).status, "")
 
+    def test_device_imported_without_punches_marked_absent_from_import(self):
+        from devices.models import Device
+        dev = Device.objects.create(name="D1", ip_address="sim", driver="simulator")
+        imported = Employee.objects.create(device_user_id="475", name="475", source_device=dev)
+        imported_date = dt.date(2026, 9, 7)
+        Employee.objects.filter(pk=imported.pk).update(
+            created_at=timezone.make_aware(dt.datetime.combine(imported_date, dt.time(9, 0)))
+        )
+        imported.refresh_from_db()
+        res = compute_attendance(
+            [imported],
+            imported_date - dt.timedelta(days=1),
+            imported_date + dt.timedelta(days=2),
+            today=dt.date(2026, 12, 31),
+        )[imported.pk]
+        self.assertEqual(res[imported_date - dt.timedelta(days=1)].status, "WO")
+        self.assertEqual(res[imported_date].status, "A")
+        self.assertEqual(res[imported_date + dt.timedelta(days=1)].status, "A")
+        self.assertEqual(res[imported_date + dt.timedelta(days=2)].status, "A")
+
+    def test_no_join_date_counts_from_earliest_of_created_or_first_punch(self):
+        emp = Employee.objects.create(device_user_id="476", name="NoJoin")
+        created_date = dt.date(2026, 9, 7)
+        Employee.objects.filter(pk=emp.pk).update(
+            created_at=timezone.make_aware(dt.datetime.combine(created_date, dt.time(9, 0)))
+        )
+        emp.refresh_from_db()
+        # First punch is 2 days after import: days before it (since import) should still be Absent.
+        punch(emp, created_date + dt.timedelta(days=2), 9, 0)
+        res = compute_attendance(
+            [emp], created_date, created_date + dt.timedelta(days=2), today=dt.date(2026, 12, 31)
+        )[emp.pk]
+        self.assertEqual(res[created_date].status, "A")
+        self.assertEqual(res[created_date + dt.timedelta(days=1)].status, "A")
+        self.assertEqual(res[created_date + dt.timedelta(days=2)].status, "P")
+
+        # Historical punch before import date still pulls first_date back.
+        older = created_date - dt.timedelta(days=7)
+        punch(emp, older, 9, 0)
+        res_hist = compute_attendance([emp], older, older + dt.timedelta(days=1), today=dt.date(2026, 12, 31))[emp.pk]
+        self.assertEqual(res_hist[older].status, "P")
+        self.assertEqual(res_hist[older + dt.timedelta(days=1)].status, "A")
+
 
 class PageTests(TestCase):
     def setUp(self):
@@ -337,3 +380,40 @@ class AutoShiftTests(TestCase):
         self.evening.save()
         punch(self.emp, self.d, 13, 50)
         self.assertNotEqual(self.day().shift_name, "Evening")
+
+
+class LeaveTypePaidPercentageTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("adm", "", "pw123456"))
+
+    def test_create_half_pay_leave_type(self):
+        resp = self.client.post(reverse("leavetype_create"), {
+            "name": "Half-Pay Leave", "code": "HPL", "annual_quota": 10,
+            "is_paid": "on", "paid_percentage": 50,
+        })
+        self.assertEqual(resp.status_code, 302)
+        lt = LeaveType.objects.get(code="HPL")
+        self.assertTrue(lt.is_paid)
+        self.assertEqual(lt.paid_percentage, 50)
+        self.assertEqual(lt.paid_label, "Yes (50%)")
+        listing = self.client.get(reverse("leavetype_list"))
+        self.assertContains(listing, "Yes (50%)")
+
+    def test_unpaid_leave_forces_zero_percentage(self):
+        resp = self.client.post(reverse("leavetype_create"), {
+            "name": "Unpaid Leave", "code": "UPL", "annual_quota": 0,
+            "paid_percentage": 50,
+        })
+        self.assertEqual(resp.status_code, 302)
+        lt = LeaveType.objects.get(code="UPL")
+        self.assertFalse(lt.is_paid)
+        self.assertEqual(lt.paid_percentage, 0)
+        self.assertEqual(lt.paid_label, "No")
+
+    def test_paid_leave_requires_positive_percentage(self):
+        resp = self.client.post(reverse("leavetype_create"), {
+            "name": "Bad Paid Leave", "code": "BPL", "annual_quota": 5,
+            "is_paid": "on", "paid_percentage": 0,
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(LeaveType.objects.filter(code="BPL").exists())

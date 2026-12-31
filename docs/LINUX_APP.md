@@ -17,7 +17,7 @@ needed.
 ## 1. Install
 
 Pick **one** of these downloads from the
-[Releases page](https://github.com/sousvkeet/Biometric-attendence-system/releases/latest).
+[Releases page](https://github.com/SarathKpt/Biometric-attendence-system/releases/latest).
 
 | Download | For | How |
 |---|---|---|

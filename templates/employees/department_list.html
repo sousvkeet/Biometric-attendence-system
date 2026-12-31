@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Departments{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Departments</h1><p class="text-secondary mb-0">Expand a department to browse its subdepartments.</p></div>
+  <div class="actions"><a class="btn btn-primary" href="{% url crud.create_name %}"><i class="bi bi-plus-lg me-1"></i>Add department</a></div>
+</div>
+<div class="department-tree card">
+  {% if department_tree %}{% include "employees/_department_tree.html" with nodes=department_tree %}
+  {% else %}<div class="empty-state"><i class="bi bi-folder2-open"></i>No departments yet.</div>{% endif %}
+</div>
+{% endblock %}
