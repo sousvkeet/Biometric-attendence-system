@@ -28,6 +28,10 @@ def device_name_for(name):
 
 class Department(models.Model):
     name = models.CharField(max_length=100, unique=True)
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="children",
+        help_text="Optional parent department. Leave empty for a top-level department.",
+    )
     code = models.CharField(max_length=20, blank=True)
     description = models.TextField(blank=True)
 
@@ -35,7 +39,12 @@ class Department(models.Model):
         ordering = ["name"]
 
     def __str__(self):
-        return self.name
+        names = [self.name]
+        parent = self.parent
+        while parent:
+            names.append(parent.name)
+            parent = parent.parent
+        return " › ".join(reversed(names))
 
 
 class Designation(models.Model):

@@ -7,13 +7,14 @@
   <div class="actions">
     <a class="btn btn-light" href="{% url 'employees:removed' %}"><i class="bi bi-trash me-1"></i>Removed{% if removed_count %} ({{ removed_count }}){% endif %}</a>
     <a class="btn btn-light" href="?{% query_replace export='xlsx' page=None %}"><i class="bi bi-file-earmark-excel me-1"></i>Export</a>
+    <a class="btn btn-light" href="{% url 'employees:import_csv' %}"><i class="bi bi-upload me-1"></i>Import CSV</a>
     <a class="btn btn-primary" href="{% url 'employees:create' %}"><i class="bi bi-person-plus me-1"></i>Register employee</a>
   </div>
 </div>
 <form class="filter-bar row g-2 align-items-end">
   <div class="col-md-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Name, ID, email, phone"></div>
   <div class="col-md-2"><select class="form-select" name="department"><option value="">All departments</option>
-    {% for d in departments %}<option value="{{ d.pk }}" {% if request.GET.department == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+    {% for d in departments %}<option value="{{ d.pk }}" {% if request.GET.department == d.pk|stringformat:"s" %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></div>
   <div class="col-md-2"><select class="form-select" name="status">
     <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
     <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>

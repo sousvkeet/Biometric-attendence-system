@@ -1,11 +1,11 @@
 ; BioAttend for Windows - per-user installer (no administrator rights needed).
-; Built by desktop/build_windows.ps1:  makensis /DVERSION=1.0.0 desktop\installer.nsi
+; Built by desktop/build_windows.ps1:  makensis /DVERSION=1.0.12 desktop\installer.nsi
 Unicode true
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
 
 !ifndef VERSION
-  !define VERSION "1.0.0"
+  !define VERSION "1.0.12"
 !endif
 !define APP "BioAttend"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"

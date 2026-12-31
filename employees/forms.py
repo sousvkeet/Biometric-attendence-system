@@ -38,6 +38,7 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
         else:
             self.fields["device_user_id"].initial = suggest_next_user_id()
 
+
     def clean_device_user_id(self):
         value = self.cleaned_data["device_user_id"]
         if self.instance.pk:
@@ -57,6 +58,18 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
         return name
 
 
+class EmployeeCSVImportForm(BootstrapMixin, forms.Form):
+    csv_file = forms.FileField(label="CSV file")
+
+    def clean_csv_file(self):
+        upload = self.cleaned_data["csv_file"]
+        if not upload.name.lower().endswith(".csv"):
+            raise forms.ValidationError("Choose a .csv file.")
+        if upload.size > 2 * 1024 * 1024:
+            raise forms.ValidationError("CSV files must be 2 MB or smaller.")
+        return upload
+
+
 def suggest_next_user_id():
     numbers = [int(x) for x in Employee.objects.values_list("device_user_id", flat=True) if x.isdigit()]
     return str(max(numbers, default=0) + 1)
@@ -65,8 +78,20 @@ def suggest_next_user_id():
 class DepartmentForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Department
-        fields = ["name", "code", "description"]
+        fields = ["name", "parent", "code", "description"]
         widgets = {"description": forms.Textarea(attrs={"rows": 2})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        departments = list(Department.objects.select_related("parent").all())
+        excluded = {self.instance.pk} if self.instance.pk else set()
+        changed = True
+        while changed:
+            children = {d.pk for d in departments if d.parent_id in excluded and d.pk not in excluded}
+            changed = bool(children)
+            excluded.update(children)
+        self.fields["parent"].queryset = Department.objects.exclude(pk__in=excluded)
+        self.fields["parent"].label_from_instance = lambda department: str(department)
 
 
 class DesignationForm(BootstrapMixin, forms.ModelForm):

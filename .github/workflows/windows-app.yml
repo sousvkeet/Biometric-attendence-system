@@ -8,7 +8,7 @@ on:
     inputs:
       version:
         description: "Version number"
-        default: "1.0.0"
+        default: "1.0.12"
 
 permissions:
   contents: read

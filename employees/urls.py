@@ -6,6 +6,8 @@ app_name = "employees"
 
 urlpatterns = [
     path("", views.employee_list, name="list"),
+    path("import-csv/", views.employee_import_csv, name="import_csv"),
+    path("import-csv/template/", views.employee_csv_template, name="csv_template"),
     path("new/", views.employee_form, name="create"),
     path("deactivate-stale/", views.deactivate_stale, name="deactivate_stale"),
     path("bulk-delete/", views.employee_bulk_delete, name="bulk_delete"),
