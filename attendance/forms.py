@@ -4,7 +4,7 @@ from django import forms
 from django.utils import timezone
 
 from core.forms import BootstrapMixin
-from employees.models import Employee
+from employees.models import Department, Employee
 
 from .models import Holiday, LeaveRequest, LeaveType, RegularizationRequest, Shift
 
@@ -14,28 +14,68 @@ class ShiftForm(BootstrapMixin, forms.ModelForm):
         model = Shift
         fields = ["name", "start_time", "end_time", "grace_in_minutes", "grace_out_minutes",
                   "full_day_minutes", "half_day_minutes", "overtime_after_minutes", "weekly_offs",
-                  "auto_detect", "detect_before_minutes", "detect_after_minutes"]
+                  "departments", "auto_detect", "detect_before_minutes", "detect_after_minutes"]
         widgets = {"start_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
-                   "end_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M")}
+                   "end_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+                   "departments": forms.CheckboxSelectMultiple}
 
 
 class HolidayForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Holiday
-        fields = ["date", "name"]
-        widgets = {"date": forms.DateInput(attrs={"type": "date"})}
+        fields = ["date", "name", "company_wide", "departments"]
+        widgets = {"date": forms.DateInput(attrs={"type": "date"}),
+                   "departments": forms.CheckboxSelectMultiple}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from core.models import SystemSetting
+        company_name = SystemSetting.get().company_name or "Company"
+        self.fields["company_wide"].label = f"{company_name} (all departments)"
+        self.fields["company_wide"].initial = self.instance.company_wide if self.instance.pk else True
+        self.fields["departments"].help_text = "Select departments when this is not a company-wide holiday. Subdepartments are included."
+
+    def clean(self):
+        data = super().clean()
+        if not data.get("company_wide") and not data.get("departments"):
+            self.add_error("departments", "Select at least one department or choose the company-wide option.")
+        return data
+
+    def save(self, commit=True):
+        holiday = super().save(commit=False)
+        holiday.company_wide = self.cleaned_data.get("company_wide", False)
+        if commit:
+            holiday.save()
+            self.save_m2m()
+            if holiday.company_wide:
+                holiday.departments.clear()
+        return holiday
 
 
 class HolidayRangeForm(BootstrapMixin, forms.Form):
     start_date = forms.DateField(label="Start date", widget=forms.DateInput(attrs={"type": "date"}))
     end_date = forms.DateField(label="End date", widget=forms.DateInput(attrs={"type": "date"}))
     name = forms.CharField(label="Holiday name", max_length=100)
+    company_wide = forms.BooleanField(required=False, initial=True)
+    departments = forms.ModelMultipleChoiceField(
+        queryset=Department.objects.none(), required=False, widget=forms.CheckboxSelectMultiple,
+        help_text="Select departments when this is not a company-wide holiday. Subdepartments are included.",
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from core.models import SystemSetting
+        company_name = SystemSetting.get().company_name or "Company"
+        self.fields["company_wide"].label = f"{company_name} (all departments)"
+        self.fields["departments"].queryset = Department.objects.all()
 
     def clean(self):
         data = super().clean()
         start, end = data.get("start_date"), data.get("end_date")
         if start and end and end < start:
             self.add_error("end_date", "End date must be on or after the start date.")
+        if not data.get("company_wide") and not data.get("departments"):
+            self.add_error("departments", "Select at least one department or choose the company-wide option.")
         return data
 
 

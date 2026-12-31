@@ -13,6 +13,10 @@ PUNCH_STATES = {0: "Check-in", 1: "Check-out", 2: "Break-out", 3: "Break-in", 4:
 
 class Shift(models.Model):
     name = models.CharField(max_length=60, unique=True)
+    departments = models.ManyToManyField(
+        "employees.Department", blank=True, related_name="shifts",
+        help_text="Employees in these departments and all their subdepartments use this shift unless they have an individual shift.",
+    )
     start_time = models.TimeField(default=dt.time(9, 0))
     end_time = models.TimeField(default=dt.time(18, 0), help_text="May be earlier than start for night shifts.")
     grace_in_minutes = models.PositiveIntegerField("Late grace (min)", default=15)
@@ -105,6 +109,11 @@ class Shift(models.Model):
 class Holiday(models.Model):
     date = models.DateField(unique=True)
     name = models.CharField(max_length=100)
+    company_wide = models.BooleanField(default=True)
+    departments = models.ManyToManyField(
+        "employees.Department", blank=True, related_name="holidays",
+        help_text="Leave empty for a company-wide holiday. Selected departments include all subdepartments.",
+    )
 
     class Meta:
         ordering = ["date"]

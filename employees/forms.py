@@ -83,6 +83,8 @@ class DepartmentForm(BootstrapMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        from core.models import SystemSetting
+
         departments = list(Department.objects.select_related("parent").all())
         excluded = {self.instance.pk} if self.instance.pk else set()
         changed = True
@@ -92,6 +94,9 @@ class DepartmentForm(BootstrapMixin, forms.ModelForm):
             excluded.update(children)
         self.fields["parent"].queryset = Department.objects.exclude(pk__in=excluded)
         self.fields["parent"].label_from_instance = lambda department: str(department)
+        company_name = SystemSetting.get().company_name or "Company"
+        self.fields["parent"].empty_label = f"{company_name} (top level)"
+        self.fields["parent"].help_text = "Choose the company for a top-level department, or select a parent department."
 
 
 class DesignationForm(BootstrapMixin, forms.ModelForm):

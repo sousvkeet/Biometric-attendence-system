@@ -137,15 +137,27 @@ def compute_attendance(employees, start, end, today=None, now=None):
     default_shift = settings_obj.default_shift or Shift.objects.order_by("pk").first() or FALLBACK_SHIFT
     auto_shifts = list(Shift.objects.filter(auto_detect=True)) if settings_obj.auto_shift_detection else []
     # Fixed shift if one is assigned; otherwise auto-detected per day (when enabled), else the default shift.
-    auto_ids = {e.pk for e in employees if not e.shift_id and auto_shifts}
-    shifts = {e.pk: (e.shift if e.shift_id else default_shift) for e in employees}
+    department_shifts = {e.pk: e.get_department_shift() for e in employees if not e.shift_id}
+    auto_ids = {e.pk for e in employees if not e.shift_id and not department_shifts.get(e.pk) and auto_shifts}
+    shifts = {e.pk: (e.shift if e.shift_id else department_shifts.get(e.pk) or default_shift) for e in employees}
     ids = [e.pk for e in employees]
 
-    holidays = dict(Holiday.objects.filter(date__range=(start, end)).values_list("date", "name"))
-    if settings_obj.second_saturday_holiday:
-        for d in daterange(start, end):
-            if d.weekday() == 5 and 8 <= d.day <= 14:
-                holidays.setdefault(d, "Second Saturday")
+    holidays = list(Holiday.objects.filter(date__range=(start, end)).prefetch_related("departments"))
+    holidays_by_employee = defaultdict(dict)
+    for employee in employees:
+        ancestors = set()
+        department = employee.department
+        while department:
+            ancestors.add(department.pk)
+            department = department.parent
+        for holiday in holidays:
+            targeted_ids = {d.pk for d in holiday.departments.all()}
+            if holiday.company_wide or ancestors.intersection(targeted_ids):
+                holidays_by_employee[employee.pk][holiday.date] = holiday.name
+        if settings_obj.second_saturday_holiday:
+            for d in daterange(start, end):
+                if d.weekday() == 5 and 8 <= d.day <= 14:
+                    holidays_by_employee[employee.pk].setdefault(d, "Second Saturday")
     leaves = defaultdict(dict)
     for lr in LeaveRequest.objects.filter(
         employee_id__in=ids, status=LeaveRequest.STATUS_APPROVED, start_date__lte=end, end_date__gte=start
@@ -199,7 +211,7 @@ def compute_attendance(employees, start, end, today=None, now=None):
             shift = detected or shifts[emp.pk]
             leave_code, leave_name = leaves[emp.pk].get(d, ("", ""))
             rec = _compute_day(
-                d, shift, shift.weekly_off_set, punches[emp.pk].get(d, []), holidays.get(d, ""),
+                d, shift, shift.weekly_off_set, punches[emp.pk].get(d, []), holidays_by_employee[emp.pk].get(d, ""),
                 leave_code, today, first_date, now, leave_name=leave_name,
             )
             rec.shift_auto = detected is not None

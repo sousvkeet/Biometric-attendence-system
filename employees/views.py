@@ -455,10 +455,30 @@ def deactivate_stale(request):
     return redirect("employees:list")
 
 
-department_crud = SimpleCrud(
+class DepartmentCrud(SimpleCrud):
+    def list_view(self, request):
+        departments = list(Department.objects.annotate(
+            employee_count=Count("employees", filter=Q(employees__status=Employee.STATUS_ACTIVE))
+        ).order_by("name"))
+        nodes = {department.pk: {"department": department, "children": []} for department in departments}
+        roots = []
+        for department in departments:
+            node = nodes[department.pk]
+            if department.parent_id:
+                nodes[department.parent_id]["children"].append(node)
+            else:
+                roots.append(node)
+        def sort_nodes(items):
+            items.sort(key=lambda item: item["department"].name.casefold())
+            for item in items:
+                sort_nodes(item["children"])
+        sort_nodes(roots)
+        return render(request, "employees/department_list.html", {"crud": self, "department_tree": roots})
+
+
+department_crud = DepartmentCrud(
     Department, DepartmentForm, "department", "Departments",
-    [("Department", lambda o: str(o)), ("Parent department", lambda o: o.parent or "—"),
-     ("Code", "code"), ("Employees", lambda o: o.employees.filter(status="active").count())],
+    [("Department", "name"), ("Parent department", "parent"), ("Code", "code"), ("Employees", "employee_count")],
 )
 designation_crud = SimpleCrud(
     Designation, DesignationForm, "designation", "Designations",

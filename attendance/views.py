@@ -330,7 +330,7 @@ def monthly_register(request):
     for e in employees:
         recs = [data[e.pk][d] for d in days]
         rows.append((e, recs, summarize(recs)))
-    holidays = set(Holiday.objects.filter(date__range=(first, last)).values_list("date", flat=True))
+    holidays = set(Holiday.objects.filter(date__range=(first, last), company_wide=True).values_list("date", flat=True))
     if request.GET.get("export") == "xlsx":
         headers = ["Employee ID", "Name", "Department"] + [d.strftime("%d") for d in days] + [
             "Present", "Absent", "Half day", "OUT missing", "Leave", "Holiday", "Weekly off", "Late", "Worked (h:m)", "Overtime (h:m)"]
@@ -496,6 +496,7 @@ def regularization_review(request, pk):
 shift_crud = SimpleCrud(
     Shift, ShiftForm, "shift", "Shifts",
     [("Name", "name"), ("Start", lambda o: fmt_time(o.start_time)), ("End", lambda o: fmt_time(o.end_time)),
+     ("Departments", lambda o: ", ".join(str(d) for d in o.departments.all()) or "All / unassigned"),
      ("Grace in/out", lambda o: f"{o.grace_in_minutes} / {o.grace_out_minutes} min"),
      ("Full / half day", lambda o: f"{fmt_minutes(o.full_day_minutes) or '-'} / {fmt_minutes(o.half_day_minutes) or '-'} h"),
      ("Weekly off", "weekly_off_labels"),
@@ -508,7 +509,8 @@ shift_crud = SimpleCrud(
               "auto-detection is off in Settings. Weekly offs: 0=Mon ... 6=Sun.",
 )
 holiday_crud = SimpleCrud(Holiday, HolidayForm, "holiday", "Holidays",
-                          [("Date", lambda o: o.date.strftime("%a, %d %b %Y")), ("Name", "name")],
+                          [("Date", lambda o: o.date.strftime("%a, %d %b %Y")), ("Name", "name"),
+                           ("Departments", lambda o: ", ".join(str(d) for d in o.departments.all()) or "Company-wide")],
                           ordering=["-date"])
 
 
@@ -544,10 +546,14 @@ def holiday_range_create(request):
         start = form.cleaned_data["start_date"]
         end = form.cleaned_data["end_date"]
         name = form.cleaned_data["name"].strip()
+        departments = form.cleaned_data["departments"]
+        company_wide = form.cleaned_data["company_wide"]
         dates = list(daterange(start, end))
         existing_dates = set(Holiday.objects.filter(date__range=(start, end)).values_list("date", flat=True))
-        new_holidays = [Holiday(date=day, name=name) for day in dates if day not in existing_dates]
+        new_holidays = [Holiday(date=day, name=name, company_wide=company_wide) for day in dates if day not in existing_dates]
         Holiday.objects.bulk_create(new_holidays, ignore_conflicts=True)
+        for holiday in Holiday.objects.filter(date__in=[h.date for h in new_holidays]):
+            holiday.departments.set([] if company_wide else departments)
         created = len(new_holidays)
         skipped = len(dates) - created
         ActivityLog.log(request, "Holiday range added", name,

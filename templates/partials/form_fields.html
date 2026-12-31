@@ -11,7 +11,7 @@
       </div>
     {% elif wt == 'checkboxselectmultiple' %}
       <label class="form-label">{{ field.label }}</label>
-      <div class="d-flex flex-wrap gap-3">{% for cb in field %}<div class="form-check">{{ cb.tag }}<label class="form-check-label" for="{{ cb.id_for_label }}">{{ cb.choice_label }}</label></div>{% empty %}<span class="text-secondary small">No devices</span>{% endfor %}</div>
+      <div class="{% if field.name == 'departments' %}department-picker{% else %}d-flex flex-wrap gap-3{% endif %}" {% if field.name == 'departments' %}data-department-picker{% endif %}>{% for cb in field %}<div class="form-check">{{ cb.tag }}<label class="form-check-label" for="{{ cb.id_for_label }}">{{ cb.choice_label }}</label></div>{% empty %}<span class="text-secondary small">No choices</span>{% endfor %}</div>
       {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
     {% else %}
       <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
@@ -23,3 +23,136 @@
   {% endwith %}
 {% endfor %}
 </div>
+<script>
+(function () {
+  document.querySelectorAll("[data-department-picker]").forEach(function (picker) {
+    if (picker.dataset.ready) return;
+    picker.dataset.ready = "1";
+    const choices = [...picker.querySelectorAll(".form-check")];
+    const roots = [];
+    const byPath = new Map();
+    choices.forEach(function (choice) {
+      const input = choice.querySelector("input");
+      const label = choice.querySelector("label");
+      if (!input || !label) return;
+      const parts = label.textContent.trim().split(/\s*›\s*/);
+      let parent = null;
+      parts.forEach(function (part, index) {
+        const path = parts.slice(0, index + 1).join(" › ");
+        let node = byPath.get(path);
+        if (!node) {
+          node = {name: part, path: path, children: [], choice: null, element: document.createElement("details")};
+          node.element.className = "department-picker-folder";
+          if (parent) parent.children.push(node); else roots.push(node);
+          byPath.set(path, node);
+        }
+        if (index === parts.length - 1) node.choice = choice;
+        parent = node;
+      });
+    });
+    function render(nodes, container) {
+      nodes.forEach(function (node) {
+        node.parent = container._departmentNode || null;
+        const summary = document.createElement("summary");
+        const name = document.createElement("span");
+        name.className = "department-picker-name";
+        name.innerHTML = '<i class="bi bi-folder2 me-2 text-secondary"></i>';
+        name.append(document.createTextNode(node.name));
+        summary.append(name);
+        if (node.choice) {
+          const input = node.choice.querySelector("input");
+          input.classList.add("department-picker-check");
+          summary.prepend(input);
+          node.choice.remove();
+          node.input = input;
+          input.addEventListener("click", function (event) { event.stopPropagation(); });
+        }
+        node.element.append(summary);
+        if (node.children.length) {
+          node.element._departmentNode = node;
+          render(node.children, node.element);
+        }
+        else node.element.classList.add("department-picker-leaf");
+        container.append(node.element);
+      });
+    }
+    function descendants(node) {
+      return node.children.flatMap(function (child) { return [child].concat(descendants(child)); });
+    }
+    function setFolder(node, checked) {
+      [node].concat(descendants(node)).forEach(function (item) {
+        if (!item.input) return;
+        item.input.checked = checked;
+        item.input.indeterminate = false;
+      });
+    }
+    function refreshFolder(node) {
+      if (!node.input || !node.children.length) return;
+      const childStates = node.children.map(function (child) {
+        return child.input.checked && !child.input.indeterminate;
+      });
+      const any = node.children.some(function (child) {
+        return child.input.checked || child.input.indeterminate;
+      });
+      const all = childStates.every(Boolean);
+      node.input.checked = all;
+      node.input.indeterminate = any && !all;
+      if (node.parent && node.parent._departmentNode) refreshFolder(node.parent._departmentNode);
+    }
+    function bindFolders(nodes, onChange) {
+      nodes.forEach(function (node) {
+        if (node.input) node.input.addEventListener("change", function () {
+          setFolder(node, node.input.checked);
+          if (node.parent && node.parent._departmentNode) refreshFolder(node.parent._departmentNode);
+          onChange();
+        });
+        bindFolders(node.children, onChange);
+      });
+    }
+    picker.replaceChildren();
+    const company = document.getElementById("id_company_wide");
+    const companyWrap = company && company.closest(".form-check");
+    if (companyWrap) {
+      const companyColumn = company.closest("[class*='col-']") || companyWrap;
+      const folder = document.createElement("details");
+      folder.className = "department-picker-folder department-picker-company";
+      folder.open = true;
+      const summary = document.createElement("summary");
+      const icon = document.createElement("span");
+      icon.className = "department-picker-name";
+      icon.innerHTML = '<i class="bi bi-building me-2 text-secondary"></i>';
+      icon.append(document.createTextNode(companyWrap.querySelector("label").textContent.trim()));
+      summary.append(company, icon);
+      const hint = document.createElement("span");
+      hint.className = "department-picker-hint";
+      hint.textContent = "Departments";
+      summary.append(hint);
+      folder.append(summary);
+      render(roots, folder);
+      picker.append(folder);
+      companyColumn.remove();
+      const allNodes = roots.flatMap(function (node) { return [node].concat(descendants(node)); });
+      const syncCompany = function () {
+        const all = allNodes.length > 0 && allNodes.every(function (node) { return node.input.checked && !node.input.indeterminate; });
+        const any = allNodes.some(function (node) { return node.input.checked || node.input.indeterminate; });
+        company.checked = all;
+        company.indeterminate = any && !all;
+        picker.classList.toggle("department-picker-company-selected", company.checked);
+      };
+      company.addEventListener("click", function (event) { event.stopPropagation(); });
+      company.addEventListener("change", function () {
+        roots.forEach(function (node) { setFolder(node, company.checked); });
+        syncCompany();
+      });
+      bindFolders(roots, syncCompany);
+      if (company.checked) roots.forEach(function (node) { setFolder(node, true); });
+      syncCompany();
+    } else {
+      render(roots, picker);
+      bindFolders(roots, function () {});
+      roots.forEach(function (node) { if (node.input && node.input.checked) setFolder(node, true); });
+      roots.forEach(function (node) { refreshFolder(node); });
+    }
+  });
+})();
+</script>
